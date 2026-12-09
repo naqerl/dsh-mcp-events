@@ -1,0 +1,28 @@
+{
+  "name": "dsh-mcp-events",
+  "version": "0.1.0",
+  "private": true,
+  "description": "MCP events extension client: persistent subscriptions, maintained connections, and agent nudges",
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "lib",
+    "cordis.patch.yml",
+    "locale",
+    "docs",
+    "icon.svg",
+    "README.md"
+  ],
+  "license": "MIT",
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

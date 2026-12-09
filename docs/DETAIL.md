@@ -1,0 +1,43 @@
+# How MCP events works here
+
+## Subscription lifecycle
+
+A subscription is created by `mcp_events_subscribe`. The plugin asks the
+server for `events/list`, resolves the event definition (delivery modes,
+heartbeat, TTL), picks a delivery mode, and persists the subscription before
+connecting. From then on a supervised loop owns the connection:
+
+- The loop reconnects with exponential backoff (capped at 60 s).
+- Push streams resume from the stored cursor; a missing heartbeat for three
+  heartbeat intervals restarts the stream.
+- Webhook registrations are renewed shortly before the server's
+  `refreshBefore`; a failed renewal is retried.
+- A watchdog restarts any loop that exits unexpectedly, and the loops are
+  rebuilt from `state.json` on every plugin start.
+
+Pausing (`enabled: false`) stops the loop but keeps the cursor and the list
+entry. Removing a webhook subscription calls `events/unsubscribe` upstream so
+the server stops sending.
+
+## Events to nudges
+
+Each event occurrence is deduplicated by `eventId`, appended to a 200-entry
+ring buffer, and queued in a durable outbox. The outbox is flushed every
+500 ms; items are grouped per target session, formatted into one message, and
+delivered with `agent.followup`. If the target session is not live, items stay
+queued (up to 24 hours) and are delivered when the session returns.
+
+The nudge text carries a short JSON view of each event plus the subscription
+id, so the agent can call `mcp_events_history` when it needs the full payload.
+
+## Webhook security
+
+The receiver route is `webhook.path` (`/mcp-events/webhook` by default) on the
+harness web server, addressed per subscription as `…?sid=<subscription id>`.
+Each subscription gets its own `whsec_` secret, generated once and stored with
+the subscription, so a registration renewed after a restart keeps working.
+
+Inbound requests are rejected unless the Standard Webhooks signature verifies
+against the raw body and the timestamp is inside the skew window. Unknown
+subscription ids get 404, non-POST methods get 405, and bodies above 1 MB are
+rejected.

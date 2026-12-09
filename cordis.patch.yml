@@ -1,0 +1,21 @@
+# dsh-mcp-events: MCP events extension client.
+# Server rows are configured here; subscriptions created by the agent are kept
+# in $DSH_HOME/mcp-events/state.json so they survive restarts.
+- insert:
+    - id: mcp-events
+      name: dsh-mcp-events
+      config:
+        servers: []
+        delivery:
+          mode: auto
+          pollFloorMs: 1000
+          pollMaxIntervalMs: 60000
+          batchWindowMs: 1200
+        nudges:
+          maxEventsPerMessage: 20
+          maxCharsPerEvent: 800
+          maxCharsPerMessage: 8000
+        webhook:
+          enabled: true
+          path: /mcp-events/webhook
+          publicUrl: ''

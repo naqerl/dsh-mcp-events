@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "MCP events",
+    "description": "Persistent subscriptions to server-sent MCP events, with maintained connections and agent nudges.",
+    "detail": "docs/DETAIL.md"
+  }
+}
