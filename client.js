@@ -32,6 +32,7 @@ window.__ModuleLoader__.load({
         'chip.status.error': 'error',
         'chip.status.connecting': 'connecting',
         'chip.status.paused': 'paused',
+        'chip.status.off': 'off in this chat',
       },
       zh: {
         'chip.label': 'MCP 事件',
@@ -44,6 +45,7 @@ window.__ModuleLoader__.load({
         'chip.status.error': '错误',
         'chip.status.connecting': '连接中',
         'chip.status.paused': '已暂停',
+        'chip.status.off': '本会话未开启',
       },
     }
 
@@ -190,11 +192,15 @@ window.__ModuleLoader__.load({
         await refresh()
       }
       const toggleGroup = async group => {
-        await postJson('/mcp-events/api/subscriptions', { ids: group.subscriptions.map(item => item.id), enabled: !(group.active > 0) })
+        await postJson('/mcp-events/api/subscriptions', {
+          ids: group.subscriptions.map(item => item.id),
+          enabled: !(group.active > 0),
+          sessionId,
+        })
         await refresh()
       }
       const toggleSubscription = async subscription => {
-        await postJson('/mcp-events/api/subscription', { id: subscription.id, enabled: !subscription.enabled })
+        await postJson('/mcp-events/api/subscription', { id: subscription.id, enabled: !subscription.enabled, sessionId })
         await refresh()
       }
 

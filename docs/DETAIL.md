@@ -79,8 +79,15 @@ rejected.
 
 `client.js` is the browser half: it registers the `conversation.input.right`
 slot (the composer footer, right of the access selector) and renders a single
-chip. The slot receives the chat's `sessionId` through its inject, so the
-popover only lists subscriptions that nudge this chat.
+chip. The slot receives the chat's `sessionId` through its inject.
+
+Subscriptions are global: each one stores a `targets` map of chat ids
+(`{ "session-…": true }`) and events are fanned out to every targeted chat.
+State files from the single-target era are migrated on load by turning
+`targetSessionId` into a one-entry `targets` map. The chip popover lists every
+subscription in the profile with its state *for this chat*: a chat can enable
+the same `server · event` that another chat already receives, and "off in this
+chat" does not stop delivery elsewhere.
 
 Subscriptions carry an `enabled` flag persisted in `state.json`; the control
 state reports disabled subscriptions with status `paused`:

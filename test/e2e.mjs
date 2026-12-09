@@ -191,10 +191,14 @@ try {
   // ── control routes ────────────────────────────────────────────────────────
   const stateRoute = await controlCall('GET', `/mcp-events/api/state?sessionId=${SESSION}`)
   check('state route answers this chat', stateRoute.status === 200 && stateRoute.body.subscriptions.length === 3)
-  const batchRoute = await controlCall('POST', '/mcp-events/api/subscriptions', { ids: [pollSub.subscription.id, pushSub.subscription.id], enabled: false })
+  const batchRoute = await controlCall('POST', '/mcp-events/api/subscriptions', { ids: [pollSub.subscription.id, pushSub.subscription.id], enabled: false, sessionId: SESSION })
   check('batch toggle route updates both', batchRoute.status === 200 && batchRoute.body.updated === 2)
   const controlAfterBatch = runtime.controlState(SESSION)
-  check('paused status is reported for disabled subscriptions', controlAfterBatch.subscriptions.filter(item => item.status === 'paused').length === 2)
+  check('disabled-for-this-chat subscriptions report off', controlAfterBatch.subscriptions.filter(item => item.status === 'off').length === 2)
+  check('other chats list every subscription while off', (await controlCall('GET', '/mcp-events/api/state?sessionId=other-chat')).body.subscriptions.every(item => item.enabled === false))
+  const enableOther = await controlCall('POST', '/mcp-events/api/subscriptions', { ids: [pushSub.subscription.id], enabled: true, sessionId: 'other-chat' })
+  check('enabling in another chat targets that chat', enableOther.body.updated === 1 && runtime.list().find(item => item.id === pushSub.subscription.id).targets.includes('other-chat'))
+  check('other chat now sees the group enabled', (await controlCall('GET', '/mcp-events/api/state?sessionId=other-chat')).body.subscriptions.find(item => item.id === pushSub.subscription.id).enabled === true)
 
   // ── unsubscribe ───────────────────────────────────────────────────────────
   const removeRoute = await controlCall('POST', '/mcp-events/api/unsubscribe', { ids: [pollSub.subscription.id] })

@@ -81,8 +81,11 @@ The plugin ships a client half (`client.js`) that adds one **MCP events** chip t
 the composer footer, next to the access selector. It is a single, compact
 control per chat:
 
-- the chip shows a power dot and `active/total`; the dot is green while any
-  subscription of this chat is enabled;
+- the chip shows a power dot and `active/total` for the current chat; every
+  chat sees the full subscription list, but a chat only receives events from
+  the subscriptions enabled in its own chip ("off in this chat" meanwhile);
+- a subscription is global: the same `server · event` can nudge several chats
+  at once, and each chat opts in independently;
 - clicking it opens a popover listing this chat's subscriptions grouped by
   `server · event` with a count;
 - the switch in the popover header turns **all events of this chat** on or off;
