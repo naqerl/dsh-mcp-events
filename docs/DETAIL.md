@@ -1,5 +1,32 @@
 # How MCP events works here
 
+## Upstream compatibility
+
+The plugin targets the events extension from
+[SEP-3415](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/3415):
+`events/list`, `events/poll`, `events/subscribe`, and
+`events/unsubscribe` on protocol version `2026-07-28`. A server participates
+when its `initialize` result advertises
+`capabilities.extensions["io.modelcontextprotocol/events"]`.
+
+Older servers that shipped the early draft (for example `ntfy-mcp` and
+`scribe`) are still handled: the client falls back to the `events/stream`
+method when `events/subscribe` is not implemented, and negotiation retries
+`initialize` with `2025-11-25` / `2025-06-18` when a server rejects
+`2026-07-28` with a `-32022` protocol-version error.
+
+Some servers implement only part of the extension. `ntfy-mcp`, for example,
+rejects push subscriptions with `ntfy rate limit or replay cache overrun`;
+create those subscriptions with `mode: "poll"` instead.
+
+## Importing existing subscriptions
+
+`mcp_events_import` reads the subscription file used by pi
+(`{"version": 1, "subscriptions": [{"server", "name", "arguments", "title"}]}`)
+and creates one subscription per entry, defaulting the nudge target to the
+calling session. Duplicates of live subscriptions are skipped, so the import is
+safe to re-run; `dryRun: true` previews the result.
+
 ## Subscription lifecycle
 
 A subscription is created by `mcp_events_subscribe`. The plugin asks the

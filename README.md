@@ -52,6 +52,7 @@ reach this harness.
 | Tool | Purpose |
 | --- | --- |
 | `mcp_events_servers` | List configured servers, their connection state and advertised events (`probe: true` connects and refreshes discovery). |
+| `mcp_events_import` | Bulk-create subscriptions from a pi-style `subscriptions.json` (`{server, name, arguments}` entries), skipping live duplicates. |
 | `mcp_events_subscribe` | Persist a subscription and start its connection. Defaults the nudge target to the calling session. |
 | `mcp_events_list` | Show subscriptions with delivery mode, status, cursor, and counters. |
 | `mcp_events_update` | Rename, pause/resume, retarget the nudge session, switch delivery mode, or replace the event/arguments (which resets the cursor). |
