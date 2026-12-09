@@ -216,8 +216,10 @@ window.__ModuleLoader__.load({
           onMouseLeave: () => setHover(false),
           style: { ...chipStyle, background: hover ? 'var(--dsw-alias-interactive-bg-hover, transparent)' : 'transparent' },
         },
-          h('span', { style: { lineHeight: '1' } }, 'MCP events'),
-          total > 0 ? h('span', { style: { opacity: 0.7, fontSize: '11px', lineHeight: '1', alignSelf: 'center' } }, `${active}/${total}`) : null,
+          h('span', { style: { display: 'inline-flex', alignItems: 'center', height: '26px', lineHeight: '1' } }, 'MCP events'),
+          total > 0 ? h('span', {
+            style: { display: 'inline-flex', alignItems: 'center', height: '26px', opacity: 0.65, fontSize: '12px', lineHeight: '1', fontVariantNumeric: 'tabular-nums' },
+          }, `${active}/${total}`) : null,
           h('span', {
             'data-mcp-events': 'chevron',
             style: {
@@ -229,6 +231,7 @@ window.__ModuleLoader__.load({
               opacity: 0.55,
               marginLeft: '2px',
               alignSelf: 'center',
+              marginTop: '-1px',
               transition: 'transform 120ms ease',
             },
           }),
