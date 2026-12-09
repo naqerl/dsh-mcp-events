@@ -63,13 +63,13 @@ window.__ModuleLoader__.load({
       flex: '0 0 auto',
       height: '26px',
       padding: '0 10px',
-      border: '1px solid var(--dsw-alias-border-l1)',
+      border: 'none',
       borderRadius: '999px',
       background: 'transparent',
       color: 'var(--dsw-alias-label-primary)',
       font: 'inherit',
       fontSize: '12px',
-      lineHeight: '24px',
+      lineHeight: '1',
       cursor: 'pointer',
       whiteSpace: 'nowrap',
     }
@@ -122,6 +122,7 @@ window.__ModuleLoader__.load({
       const [open, setOpen] = useState(false)
       const [expanded, setExpanded] = useState(null)
       const [anchor, setAnchor] = useState(null)
+      const [hover, setHover] = useState(false)
       const rootRef = useRef(null)
       const chipRef = useRef(null)
 
@@ -211,19 +212,26 @@ window.__ModuleLoader__.load({
           'data-mcp-events': 'chip',
           title: state === null ? 'MCP events' : `${active}/${total} subscriptions on`,
           onClick: toggleOpen,
-          style: { ...chipStyle, borderColor: active > 0 ? 'var(--dsw-alias-border-l2, var(--dsw-alias-border-l1))' : 'var(--dsw-alias-border-l1)' },
+          onMouseEnter: () => setHover(true),
+          onMouseLeave: () => setHover(false),
+          style: { ...chipStyle, background: hover ? 'var(--dsw-alias-interactive-bg-hover, transparent)' : 'transparent' },
         },
+          h('span', { style: { lineHeight: '1' } }, 'MCP events'),
+          total > 0 ? h('span', { style: { opacity: 0.7, fontSize: '11px', lineHeight: '1', alignSelf: 'center' } }, `${active}/${total}`) : null,
           h('span', {
+            'data-mcp-events': 'chevron',
             style: {
-              width: '7px',
-              height: '7px',
-              borderRadius: '50%',
-              background: active > 0 ? STATUS_COLOR.active : 'transparent',
-              boxShadow: active > 0 ? 'none' : 'inset 0 0 0 1px var(--dsw-alias-label-tertiary, #6b7280)',
+              width: '5px',
+              height: '5px',
+              borderRight: '1.5px solid currentColor',
+              borderBottom: '1.5px solid currentColor',
+              transform: `rotate(${open ? 225 : 45}deg)`,
+              opacity: 0.55,
+              marginLeft: '2px',
+              alignSelf: 'center',
+              transition: 'transform 120ms ease',
             },
           }),
-          h('span', null, 'MCP events'),
-          total > 0 ? h('span', { style: { opacity: 0.7, fontSize: '11px' } }, `${active}/${total}`) : null,
         ),
         open && anchor !== null ? h('div', {
           'data-mcp-events': 'popover',
