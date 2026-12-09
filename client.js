@@ -1,13 +1,15 @@
 /**
- * Client half of dsh-mcp-events: one compact strip above the composer that
- * shows this chat's MCP event subscriptions grouped by server+event, with a
- * per-chat switch and per-subscription switches inside the expanded detail.
+ * Client half of dsh-mcp-events: a single "MCP events" chip in the composer
+ * footer, right of the access selector. Clicking it opens a popover that lists
+ * this chat's subscriptions grouped by server+event, with per-chat,
+ * per-group and per-subscription switches.
  *
  * State comes from the Host half over same-origin JSON routes:
  *   GET  /mcp-events/api/state?sessionId=
  *   POST /mcp-events/api/session        { sessionId, enabled }
  *   POST /mcp-events/api/subscription   { id, enabled }
  *   POST /mcp-events/api/subscriptions  { ids, enabled }
+ *   POST /mcp-events/api/unsubscribe    { ids }
  */
 
 window.__ModuleLoader__.load({
@@ -15,23 +17,29 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require('react')
     const h = React.createElement
-    const { useEffect, useRef, useState } = React
+    const { useCallback, useEffect, useRef, useState } = React
 
     const NS = 'mcp-events'
     const dictionaries = {
       en: {
-        'chip.session.on': 'MCP events: on',
-        'chip.session.off': 'MCP events: off',
-        'chip.session.title': 'Turn automatic event delivery for this chat on or off',
+        'chip.label': 'MCP events',
+        'chip.title': 'MCP event subscriptions for this chat',
+        'popover.title': 'MCP events',
+        'popover.empty': 'No subscriptions in this chat yet.',
+        'popover.chat': 'All events in this chat',
+        'popover.count': '{active}/{total} on',
         'chip.status.active': 'active',
         'chip.status.error': 'error',
         'chip.status.connecting': 'connecting',
         'chip.status.paused': 'paused',
       },
       zh: {
-        'chip.session.on': 'MCP 事件：开',
-        'chip.session.off': 'MCP 事件：关',
-        'chip.session.title': '打开或关闭本对话的自动事件推送',
+        'chip.label': 'MCP 事件',
+        'chip.title': '本对话的 MCP 事件订阅',
+        'popover.title': 'MCP 事件',
+        'popover.empty': '本对话还没有订阅。',
+        'popover.chat': '本对话全部事件',
+        'popover.count': '{active}/{total} 开',
         'chip.status.active': '活动中',
         'chip.status.error': '错误',
         'chip.status.connecting': '连接中',
@@ -46,73 +54,31 @@ window.__ModuleLoader__.load({
       paused: 'var(--dsw-alias-label-tertiary, #6b7280)',
     }
 
-    const stripStyle = {
-      display: 'flex',
-      flexWrap: 'nowrap',
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: '6px',
-      margin: '2px auto 0',
-      padding: '2px 0 4px',
-      maxHeight: '30px',
-      overflowX: 'auto',
-      overflowY: 'hidden',
-      fontSize: '12px',
-      scrollbarWidth: 'none',
-    }
     const chipStyle = {
       display: 'inline-flex',
       alignItems: 'center',
       gap: '6px',
       flex: '0 0 auto',
-      maxWidth: '260px',
-      padding: '3px 10px',
+      height: '26px',
+      padding: '0 10px',
       border: '1px solid var(--dsw-alias-border-l1)',
       borderRadius: '999px',
-      background: 'var(--dsw-alias-turn-trigger-bg, var(--dsw-alias-markdown-code-block))',
+      background: 'transparent',
       color: 'var(--dsw-alias-label-primary)',
       font: 'inherit',
       fontSize: '12px',
-      lineHeight: '18px',
+      lineHeight: '24px',
       cursor: 'pointer',
       whiteSpace: 'nowrap',
     }
-    const detailsStyle = {
-      width: '100%',
-      maxHeight: '180px',
-      overflowY: 'auto',
-      margin: '0 auto',
-      padding: '4px 8px',
-      border: '1px solid var(--dsw-alias-border-l1)',
-      borderRadius: 'var(--dsw-radius-md, 8px)',
-      background: 'var(--dsw-alias-markdown-code-block)',
-      color: 'var(--dsw-alias-label-primary)',
-      fontSize: '11px',
-    }
-    const rowStyle = {
-      display: 'flex',
-      alignItems: 'center',
-      gap: '6px',
-      padding: '2px 2px',
-      minWidth: 0,
-      cursor: 'pointer',
-    }
 
-    function statusColor(status) {
-      return STATUS_COLOR[status] ?? STATUS_COLOR.connecting
-    }
-
-    function describe(event) {
-      const time = typeof event.timestamp === 'string' ? event.timestamp.slice(11, 19) : ''
-      const data = event.data === null || event.data === undefined ? '' : JSON.stringify(event.data)
-      return `${time}  ${data.length > 160 ? `${data.slice(0, 160)}…` : data}`.trim()
-    }
-
+    /** A small power switch rendered as a dot or as a pill. */
     function PowerButton({ on, title, onToggle }) {
       return h('button', {
         type: 'button',
         title,
-        'aria-pressed': on,
+        'aria-pressed': on === true,
+        'data-mcp-events': 'power',
         style: {
           flex: '0 0 auto',
           width: '14px',
@@ -131,220 +97,212 @@ window.__ModuleLoader__.load({
       })
     }
 
-    function EventsDock(props) {
-      const sessionId = props.sessionId
-      const t = typeof props.t === 'function' ? props.t : key => dictionaries.en[key] ?? key
-      const [state, setState] = useState(null)
-      const [expanded, setExpanded] = useState(null)
-      const [error, setError] = useState(null)
-
-      useEffect(() => {
-        if (typeof sessionId !== 'string' || sessionId === '') return undefined
-        let timer
-        let cancelled = false
-        const load = async () => {
-          try {
-            const response = await fetch(`/mcp-events/api/state?sessionId=${encodeURIComponent(sessionId)}`, {
-              headers: { accept: 'application/json' },
-              credentials: 'same-origin',
-            })
-            if (!response.ok) throw new Error(`HTTP ${response.status}`)
-            const next = await response.json()
-            if (!cancelled) {
-              setState(next)
-              setError(null)
-            }
-          } catch (loadError) {
-            if (!cancelled) setError(String(loadError))
-          }
-        }
-        load()
-        timer = setInterval(load, 5000)
-        return () => {
-          cancelled = true
-          clearInterval(timer)
-        }
-      }, [sessionId])
-
-      const post = async (path, body) => {
-        try {
-          const response = await fetch(`/mcp-events/api/${path}`, {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            credentials: 'same-origin',
-            body: JSON.stringify(body),
-          })
-          if (!response.ok) throw new Error(`HTTP ${response.status}`)
-          return true
-        } catch (postError) {
-          setError(String(postError))
-          return false
-        }
-      }
-
-      if (state === null) return null
-      const subscriptions = Array.isArray(state.subscriptions) ? state.subscriptions : []
-      if (subscriptions.length === 0) return null
-
-      const groups = []
-      const byKey = new Map()
-      for (const subscription of subscriptions) {
-        const key = `${subscription.serverId}\u0000${subscription.event}`
-        let group = byKey.get(key)
-        if (group === undefined) {
-          group = { key, serverId: subscription.serverId, event: subscription.event, items: [], status: 'active' }
-          byKey.set(key, group)
-          groups.push(group)
-        }
-        group.items.push(subscription)
-        if (subscription.status === 'error') group.status = 'error'
-        else if (subscription.status === 'connecting' && group.status !== 'error') group.status = 'connecting'
-        else if (subscription.status === 'paused' && group.status === 'active') group.status = 'paused'
-      }
-
-      const patchItems = (ids, enabled) => {
-        setState({
-          ...state,
-          subscriptions: state.subscriptions.map(item => (ids.includes(item.id) ? { ...item, enabled } : item)),
-        })
-      }
-
-      const toggleSession = async () => {
-        const next = state.enabled === false
-        if (await post('session', { sessionId, enabled: next })) setState({ ...state, enabled: next })
-      }
-
-      const toggleGroup = async group => {
-        const on = group.items.every(item => item.enabled !== false)
-        const ids = group.items.map(item => item.id)
-        if (await post('subscriptions', { ids, enabled: !on })) patchItems(ids, !on)
-      }
-
-      const toggleItem = async item => {
-        const on = item.enabled === false
-        if (await post('subscription', { id: item.id, enabled: on })) patchItems([item.id], on)
-      }
-
-      const sessionOn = state.enabled !== false
-
-      return h('div', { style: { width: '100%', minWidth: 0 } }, [
-        h('div', { key: 'strip', style: stripStyle, 'data-mcp-events': 'dock' }, [
-          h('button', {
-            key: 'session',
-            type: 'button',
-            style: { ...chipStyle, borderStyle: 'dashed' },
-            title: t('chip.session.title'),
-            onClick: toggleSession,
-          }, [
-            h('span', {
-              key: 'dot',
-              style: {
-                width: '8px',
-                height: '8px',
-                borderRadius: '50%',
-                background: sessionOn ? STATUS_COLOR.active : 'transparent',
-                boxShadow: sessionOn ? 'none' : 'inset 0 0 0 1px var(--dsw-alias-label-tertiary, #6b7280)',
-              },
-            }),
-            h('span', { key: 'label' }, sessionOn ? t('chip.session.on') : t('chip.session.off')),
-          ]),
-          ...groups.map(group => {
-            const count = group.items.length
-            const active = group.items.filter(item => item.enabled !== false).length
-            return h('div', {
-              key: group.key,
-              role: 'button',
-              style: { ...chipStyle, opacity: active === 0 ? 0.55 : 1 },
-              title: `${group.serverId} · ${group.event} — ${active}/${count} ${t('chip.status.active')}`,
-              onClick: () => setExpanded(expanded === group.key ? null : group.key),
-            }, [
-              h('span', {
-                key: 'dot',
-                style: {
-                  width: '8px',
-                  height: '8px',
-                  borderRadius: '50%',
-                  flex: '0 0 auto',
-                  background: active === 0 ? 'transparent' : statusColor(group.status),
-                  boxShadow: active === 0 ? 'inset 0 0 0 1px var(--dsw-alias-label-tertiary, #6b7280)' : 'none',
-                },
-              }),
-              h('span', {
-                key: 'label',
-                style: { overflow: 'hidden', textOverflow: 'ellipsis' },
-              }, `${group.serverId} · ${group.event}`),
-              h('span', { key: 'count', style: { opacity: 0.7, flex: '0 0 auto' } }, count > 1 ? `×${count}` : ''),
-              h(PowerButton, {
-                key: 'power',
-                on: active > 0,
-                title: active > 0 ? 'Disable this event' : 'Enable this event',
-                onToggle: () => toggleGroup(group),
-              }),
-            ])
-          }),
-        ]),
-        expanded === null
-          ? null
-          : h(Details, {
-            key: 'details',
-            group: groups.find(group => group.key === expanded),
-            t,
-            error,
-            onToggle: toggleItem,
-          }),
-      ])
+    function statusColor(status) {
+      return STATUS_COLOR[status] ?? STATUS_COLOR.connecting
     }
 
-    function Details({ group, t, error, onToggle }) {
-      if (group === undefined) return null
-      return h('div', { style: detailsStyle, 'data-mcp-events': 'details' }, [
-        ...group.items.map(item => h('div', {
-          key: item.id,
-          style: { ...rowStyle, opacity: item.enabled === false ? 0.55 : 1 },
-          role: 'button',
-          onClick: () => onToggle(item),
-        }, [
+    function topicOf(subscription) {
+      return subscription.topic !== undefined && subscription.topic !== '' ? subscription.topic : subscription.id.slice(-8)
+    }
+
+    async function postJson(path, body) {
+      const response = await fetch(path, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+      if (!response.ok) throw new Error(`mcp-events control failed: ${response.status}`)
+      return response.json()
+    }
+
+    function EventsChip({ sessionId }) {
+      const [state, setState] = useState(null)
+      const [open, setOpen] = useState(false)
+      const [expanded, setExpanded] = useState(null)
+      const [anchor, setAnchor] = useState(null)
+      const rootRef = useRef(null)
+      const chipRef = useRef(null)
+
+      const refresh = useCallback(async () => {
+        if (typeof sessionId !== 'string' || sessionId === '') return
+        try {
+          const response = await fetch(`/mcp-events/api/state?sessionId=${encodeURIComponent(sessionId)}`, { headers: { accept: 'application/json' } })
+          if (response.ok) setState(await response.json())
+        } catch {}
+      }, [sessionId])
+
+      useEffect(() => {
+        void refresh()
+        const timer = setInterval(() => { void refresh() }, 15000)
+        return () => clearInterval(timer)
+      }, [refresh])
+
+      const toggleOpen = useCallback(() => {
+        setOpen(current => {
+          const next = !current
+          if (next && chipRef.current !== null) {
+            const rect = chipRef.current.getBoundingClientRect()
+            const width = 360
+            setAnchor({
+              width,
+              left: Math.max(8, Math.min(window.innerWidth - width - 8, rect.right - width)),
+              bottom: Math.max(8, window.innerHeight - rect.top + 8),
+            })
+          }
+          return next
+        })
+      }, [])
+
+      useEffect(() => {
+        if (!open) return
+        const onPointer = event => {
+          if (rootRef.current !== null && !rootRef.current.contains(event.target) && !event.target.closest?.('[data-mcp-events="popover"]')) setOpen(false)
+        }
+        const onKey = event => { if (event.key === 'Escape') setOpen(false) }
+        document.addEventListener('mousedown', onPointer)
+        document.addEventListener('keydown', onKey)
+        return () => {
+          document.removeEventListener('mousedown', onPointer)
+          document.removeEventListener('keydown', onKey)
+        }
+      }, [open])
+
+      const subscriptions = state?.subscriptions ?? []
+      const total = subscriptions.length
+      const active = subscriptions.filter(item => item.enabled !== false).length
+      const chatEnabled = state?.enabled !== false
+      const groups = []
+      for (const subscription of subscriptions) {
+        const key = `${subscription.serverId}\u0000${subscription.event}`
+        let group = groups.find(candidate => candidate.key === key)
+        if (group === undefined) {
+          group = { key, serverId: subscription.serverId, event: subscription.event, subscriptions: [], total: 0, active: 0 }
+          groups.push(group)
+        }
+        group.subscriptions.push(subscription)
+        group.total += 1
+        if (subscription.enabled !== false) group.active += 1
+      }
+
+      const toggleChat = async () => {
+        if (typeof sessionId !== 'string') return
+        await postJson('/mcp-events/api/session', { sessionId, enabled: !chatEnabled })
+        await refresh()
+      }
+      const toggleGroup = async group => {
+        await postJson('/mcp-events/api/subscriptions', { ids: group.subscriptions.map(item => item.id), enabled: !(group.active > 0) })
+        await refresh()
+      }
+      const toggleSubscription = async subscription => {
+        await postJson('/mcp-events/api/subscription', { id: subscription.id, enabled: !subscription.enabled })
+        await refresh()
+      }
+
+      return h('span', { ref: rootRef, style: { display: 'inline-flex', alignItems: 'center' } },
+        h('button', {
+          ref: chipRef,
+          type: 'button',
+          'data-mcp-events': 'chip',
+          title: state === null ? 'MCP events' : `${active}/${total} subscriptions on`,
+          onClick: toggleOpen,
+          style: { ...chipStyle, borderColor: active > 0 ? 'var(--dsw-alias-border-l2, var(--dsw-alias-border-l1))' : 'var(--dsw-alias-border-l1)' },
+        },
           h('span', {
-            key: 'dot',
             style: {
               width: '7px',
               height: '7px',
               borderRadius: '50%',
-              flex: '0 0 auto',
-              background: item.enabled === false ? 'transparent' : statusColor(item.status),
-              boxShadow: item.enabled === false ? 'inset 0 0 0 1px var(--dsw-alias-label-tertiary, #6b7280)' : 'none',
+              background: active > 0 ? STATUS_COLOR.active : 'transparent',
+              boxShadow: active > 0 ? 'none' : 'inset 0 0 0 1px var(--dsw-alias-label-tertiary, #6b7280)',
             },
           }),
-          h('span', {
-            key: 'topic',
-            style: { flex: '0 1 auto', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
-          }, item.topic || item.id.slice(-8)),
-          h('span', { key: 'status', style: { flex: '0 0 auto', opacity: 0.7 } }, `${t(`chip.status.${item.status ?? 'connecting'}`)} · ${item.receivedCount ?? 0}`),
-          ...(item.recent ?? []).slice(-1).map((event, index) => h('span', {
-            key: `recent-${index}`,
-            style: { flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', opacity: 0.55, fontFamily: 'monospace' },
-          }, describe(event))),
-        ])),
-        error === null
-          ? null
-          : h('div', { key: 'error', style: { color: 'var(--dsw-alias-state-error-primary, #f87171)' } }, error),
-      ])
+          h('span', null, 'MCP events'),
+          total > 0 ? h('span', { style: { opacity: 0.7, fontSize: '11px' } }, `${active}/${total}`) : null,
+        ),
+        open && anchor !== null ? h('div', {
+          'data-mcp-events': 'popover',
+          style: {
+            position: 'fixed',
+            left: `${anchor.left}px`,
+            bottom: `${anchor.bottom}px`,
+            width: `${anchor.width}px`,
+            maxHeight: '360px',
+            display: 'flex',
+            flexDirection: 'column',
+            zIndex: 2000,
+            border: '1px solid var(--dsw-alias-border-l1)',
+            borderRadius: 'var(--dsw-radius-md, 10px)',
+            background: 'var(--dsw-alias-bg-layer-2, var(--dsw-alias-markdown-code-block))',
+            boxShadow: '0 8px 24px rgba(0, 0, 0, 0.35)',
+            color: 'var(--dsw-alias-label-primary)',
+            fontSize: '12px',
+            overflow: 'hidden',
+          },
+        },
+          h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 10px', borderBottom: '1px solid var(--dsw-alias-border-l1)' } },
+            h('span', { style: { fontWeight: 600, whiteSpace: 'nowrap' } }, 'MCP events'),
+            h('span', { style: { opacity: 0.6, fontSize: '11px' } }, `${active}/${total} on`),
+            h('span', { style: { flex: 1 } }),
+            h(PowerButton, { on: chatEnabled, title: 'Toggle all events in this chat', onToggle: toggleChat }),
+            h('button', {
+              type: 'button',
+              'aria-label': 'Close',
+              onClick: () => setOpen(false),
+              style: { border: 0, background: 'transparent', color: 'inherit', opacity: 0.6, cursor: 'pointer', fontSize: '14px', lineHeight: '14px', padding: '0 2px' },
+            }, '✕'),
+          ),
+          h('div', { style: { overflowY: 'auto', padding: '4px' } },
+            total === 0
+              ? h('div', { style: { padding: '10px', opacity: 0.6 } }, 'No subscriptions in this chat yet.')
+              : groups.map(group => {
+                const key = group.key
+                const isOpen = expanded === key
+                return h('div', { key },
+                  h('div', {
+                    'data-mcp-events': 'group',
+                    onClick: () => setExpanded(isOpen ? null : key),
+                    style: { display: 'flex', alignItems: 'center', gap: '6px', padding: '5px 6px', borderRadius: '6px', cursor: 'pointer' },
+                  },
+                    h(PowerButton, { on: group.active > 0, title: `Toggle ${group.serverId} · ${group.event}`, onToggle: () => { void toggleGroup(group) } }),
+                    h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, `${group.serverId} · ${group.event}`),
+                    h('span', { style: { opacity: 0.6 } }, `×${group.total}`),
+                    h('span', { style: { flex: 1 } }),
+                    h('span', { style: { opacity: 0.5, fontSize: '10px' } }, isOpen ? '▴' : '▾'),
+                  ),
+                  isOpen
+                    ? h('div', { style: { padding: '2px 4px 6px 22px' } },
+                      group.subscriptions.map(subscription =>
+                        h('div', {
+                          key: subscription.id,
+                          'data-mcp-events': 'row',
+                          style: { display: 'flex', alignItems: 'center', gap: '6px', padding: '2px 4px', borderRadius: '4px' },
+                        },
+                          h(PowerButton, { on: subscription.enabled !== false, title: 'Toggle this subscription', onToggle: () => { void toggleSubscription(subscription) } }),
+                          h('span', { style: { width: '6px', height: '6px', borderRadius: '50%', background: statusColor(subscription.status) } }),
+                          h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: '0 1 auto' } }, topicOf(subscription)),
+                          h('span', { style: { opacity: 0.55, fontSize: '10px', flex: '0 0 auto' } }, `${subscription.status} · ${subscription.receivedCount ?? 0}`),
+                        )),
+                    )
+                    : null,
+                )
+              }),
+          ),
+        ) : null,
+      )
     }
 
     return {
-      inject: ['slots', 'locale'],
+      name: 'mcp-events',
+      inject: ['slots'],
       apply(ctx) {
-        ctx.effect(
-          () => ctx.locale.register(NS, dictionaries),
-          'mcp-events: dictionaries',
-        )
-        ctx.slots.inject('conversation.input.dock', () => ctx.slots.register({
-          name: 'conversation.input.dock',
+        ctx.effect(() => ctx.slots.inject('conversation.input.right', () => ctx.slots.register({
+          name: 'conversation.input.right',
           id: 'mcp-events',
-          order: 20,
+          order: 30,
           locale: NS,
+          dictionaries,
           inject: sessionId => ({ sessionId }),
-        }, EventsDock))
+        }, EventsChip)), 'mcp-events: composer chip')
       },
     }
   },

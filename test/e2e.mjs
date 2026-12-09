@@ -40,6 +40,28 @@ async function waitFor(predicate, timeoutMs = 5000, label = 'condition') {
   throw new Error(`timed out waiting for ${label}`)
 }
 
+async function controlCall(method, path, body) {
+  const req = {
+    method,
+    url: path,
+    headers: {},
+    async *[Symbol.asyncIterator]() {
+      if (body !== undefined) yield Buffer.from(JSON.stringify(body))
+    },
+  }
+  let status = 0
+  let payload = ''
+  const res = {
+    setHeader() {},
+    end(chunk) {
+      status = res.statusCode
+      payload = chunk === undefined ? '' : String(chunk)
+    },
+  }
+  await runtime.handleControlRequest(req, res)
+  return { status, body: payload === '' ? null : JSON.parse(payload) }
+}
+
 const dir = await mkdtemp(path.join(os.tmpdir(), 'mcp-events-e2e-'))
 const fake = await startFakeServer()
 const received = []
@@ -166,8 +188,17 @@ try {
   const stale = { ...headers('msg-2'), 'webhook-timestamp': String(Math.floor(Date.now() / 1000) - 1000) }
   check('stale timestamp rejected', verifyWebhook({ secret, headers: stale, rawBody: body }).ok === false)
 
+  // ── control routes ────────────────────────────────────────────────────────
+  const stateRoute = await controlCall('GET', `/mcp-events/api/state?sessionId=${SESSION}`)
+  check('state route answers this chat', stateRoute.status === 200 && stateRoute.body.subscriptions.length === 3)
+  const batchRoute = await controlCall('POST', '/mcp-events/api/subscriptions', { ids: [pollSub.subscription.id, pushSub.subscription.id], enabled: false })
+  check('batch toggle route updates both', batchRoute.status === 200 && batchRoute.body.updated === 2)
+  const controlAfterBatch = runtime.controlState(SESSION)
+  check('paused status is reported for disabled subscriptions', controlAfterBatch.subscriptions.filter(item => item.status === 'paused').length === 2)
+
   // ── unsubscribe ───────────────────────────────────────────────────────────
-  await runtime.unsubscribe(pollSub.subscription.id)
+  const removeRoute = await controlCall('POST', '/mcp-events/api/unsubscribe', { ids: [pollSub.subscription.id] })
+  check('unsubscribe route removes the subscription', removeRoute.status === 200 && removeRoute.body.removed === 1)
   check('unsubscribe removes the subscription', runtime.list().every(item => item.id !== pollSub.subscription.id))
 } finally {
   await runtime.stop()

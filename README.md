@@ -77,30 +77,36 @@ reach this harness.
 
 ## Chat controls
 
-The plugin ships a client half (`client.js`, mounted through
-`conversation.input.dock`) that renders one compact strip above the composer for
-the open chat:
+The plugin ships a client half (`client.js`) that adds one **MCP events** chip to
+the composer footer, next to the access selector. It is a single, compact
+control per chat:
 
-- a dashed session chip toggles every subscription of that chat;
-- one chip per server/event pair (`scribe · review.annotation ×80`) with a power
-  dot, showing active/inactive state and event count;
-- clicking a group chip expands a details panel listing each subscription
-  (topic id, status, received count, last event); a row click toggles just that
-  subscription, the power dot toggles the whole group.
+- the chip shows a power dot and `active/total`; the dot is green while any
+  subscription of this chat is enabled;
+- clicking it opens a popover listing this chat's subscriptions grouped by
+  `server · event` with a count;
+- the switch in the popover header turns **all events of this chat** on or off;
+- a group row's switch toggles that whole `server · event` group, and expanding
+  the row shows each subscription (topic/id, status, received count) with its own
+  switch.
 
-The strip is driven by the host-side control API mounted under
-`/mcp-events/api`, so no extra services are needed:
+States are persisted with the subscriptions, so a paused event stays paused
+across restarts, and disconnecting a subscription stops its loop or stream
+instead of leaving it idle.
+
+The client talks only to the host-side control API mounted under
+`/mcp-events/api`:
 
 | Route | Purpose |
 | --- | --- |
-| `GET /mcp-events/api/state?sessionId=…` | Subscriptions for a chat plus grouped counts. |
+| `GET /mcp-events/api/state?sessionId=…` | Subscriptions for a chat, with topic, status, counters and recent payloads. |
 | `POST /mcp-events/api/session` | Enable/disable every subscription of a chat. |
 | `POST /mcp-events/api/subscription` | Enable/disable one subscription. |
 | `POST /mcp-events/api/subscriptions` | Enable/disable a batch. |
+| `POST /mcp-events/api/unsubscribe` | Remove a batch of subscriptions (releases loops and webhook registrations). |
 
-States are persisted with the subscriptions, so a paused event stays paused
-across restarts, and disconnecting all subscriptions of a chat stops its
-connections instead of leaving idle streams open.
+Cross-origin POSTs are refused by comparing the request `Origin` host with the
+request `Host`, so the routes only answer the harness UI.
 
 ## Notes and limits
 
