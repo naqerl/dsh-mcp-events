@@ -74,3 +74,25 @@ Inbound requests are rejected unless the Standard Webhooks signature verifies
 against the raw body and the timestamp is inside the skew window. Unknown
 subscription ids get 404, non-POST methods get 405, and bodies above 1 MB are
 rejected.
+
+## Chat controls
+
+`client.js` is the browser half: it registers the `conversation.input.dock`
+slot (order 20) and polls `GET /mcp-events/api/state` every five seconds. The
+slot receives the chat's `sessionId` through its inject, so the strip only
+lists subscriptions that nudge this chat.
+
+Subscriptions carry an `enabled` flag persisted in `state.json`:
+
+- disabling one subscription stops its loop, releases its server-side webhook
+  registration, and keeps history; re-enabling restarts the loop from the
+  persisted cursor;
+- disabling or enabling all subscriptions of a chat goes through
+  `POST /mcp-events/api/session` and is the quickest way to quiet a noisy
+  event without deleting the subscription;
+- `POST /mcp-events/api/subscription` and `…/subscriptions` do the same for one
+  or a batch of ids and re-enable when the server was terminated.
+
+The control routes are registered lazily with the harness web server, reuse
+the same prefix router as the webhook receiver, and never restart background
+loops that the chat has paused.

@@ -75,6 +75,33 @@ reach this harness.
   with Standard Webhooks signatures (`webhook-id`, `webhook-timestamp`,
   `webhook-signature`) inside a ±`webhook.maxSkewSeconds` window.
 
+## Chat controls
+
+The plugin ships a client half (`client.js`, mounted through
+`conversation.input.dock`) that renders one compact strip above the composer for
+the open chat:
+
+- a dashed session chip toggles every subscription of that chat;
+- one chip per server/event pair (`scribe · review.annotation ×80`) with a power
+  dot, showing active/inactive state and event count;
+- clicking a group chip expands a details panel listing each subscription
+  (topic id, status, received count, last event); a row click toggles just that
+  subscription, the power dot toggles the whole group.
+
+The strip is driven by the host-side control API mounted under
+`/mcp-events/api`, so no extra services are needed:
+
+| Route | Purpose |
+| --- | --- |
+| `GET /mcp-events/api/state?sessionId=…` | Subscriptions for a chat plus grouped counts. |
+| `POST /mcp-events/api/session` | Enable/disable every subscription of a chat. |
+| `POST /mcp-events/api/subscription` | Enable/disable one subscription. |
+| `POST /mcp-events/api/subscriptions` | Enable/disable a batch. |
+
+States are persisted with the subscriptions, so a paused event stays paused
+across restarts, and disconnecting all subscriptions of a chat stops its
+connections instead of leaving idle streams open.
+
 ## Notes and limits
 
 - The events extension is a protocol draft (SEP-3415, revision 2026-07-28);

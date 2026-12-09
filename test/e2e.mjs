@@ -94,7 +94,7 @@ try {
 
   const tools = await import('../lib/tools.js')
   tools.registerTools(ctx, runtime)
-  check('seven tools are registered', toolDefinitions.length === 7)
+  check('eight tools are registered', toolDefinitions.length === 8)
   const subscribeTool = toolDefinitions.find(definition => definition.name === 'mcp_events_subscribe')
   check('subscribe tool carries a plain JSON schema', subscribeTool.parameters.type === 'object')
   check('subscribe tool declares an output renderer', typeof subscribeTool.output.render === 'function')
@@ -106,6 +106,7 @@ try {
   const pollNudge = received.find(message => message.content[0].text.includes('poll 1'))
   check('poll nudge is a user-role message', pollNudge.role === 'user' && Array.isArray(pollNudge.content))
   check('poll nudge names the subscription', pollNudge.content[0].text.includes(pollSub.subscription.id))
+  check('poll nudge uses the external-event source', pollNudge.source?.kind === 'webhook')
 
   // ── push delivery ─────────────────────────────────────────────────────────
   const pushSub = await runtime.subscribe({ serverId: 'fake', event: 'tick', mode: 'push', sessionId: SESSION })
@@ -129,6 +130,18 @@ try {
   const persisted = JSON.parse(await readFile(config.storageFile, 'utf8'))
   check('three subscriptions are persisted', Object.keys(persisted.subscriptions).length === 3)
   check('webhook secret is persisted', typeof Object.values(persisted.subscriptions).find(item => item.mode === 'webhook').webhookSecret === 'string')
+
+  // ── chat controls ─────────────────────────────────────────────────────────
+  const control = runtime.controlState(SESSION)
+  check('control state lists this chat subscriptions', control.enabled === true && control.subscriptions.length === 3)
+  check('control state carries recent payloads', Array.isArray(control.subscriptions[0].recent) && control.subscriptions[0].recent.length > 0)
+  const beforeCount = runtime.controlState(SESSION).subscriptions[0].receivedCount
+  await store.setSessionEnabled(SESSION, false)
+  check('disabling the chat turns delivery off', runtime.controlState(SESSION).enabled === false)
+  await new Promise(resolve => setTimeout(resolve, 900))
+  check('no outbox items accrue while the chat is off', store.outbox().length === 0)
+  await store.setSessionEnabled(SESSION, true)
+  check('re-enabling the chat restores delivery', runtime.controlState(SESSION).enabled === true)
 
   // ── pause / resume ────────────────────────────────────────────────────────
   const paused = await runtime.update(pollSub.subscription.id, { enabled: false })
