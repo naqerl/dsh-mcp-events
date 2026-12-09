@@ -15,9 +15,15 @@ method when `events/subscribe` is not implemented, and negotiation retries
 `initialize` with `2025-11-25` / `2025-06-18` when a server rejects
 `2026-07-28` with a `-32022` protocol-version error.
 
-Some servers implement only part of the extension. `ntfy-mcp`, for example,
-rejects push subscriptions with `ntfy rate limit or replay cache overrun`;
-create those subscriptions with `mode: "poll"` instead.
+Early-draft servers also name the event selector differently: `ntfy-mcp` and
+`scribe` accept `event` + `filter` instead of `name` + `arguments`. The client
+probes with the final shape and switches to the draft shape after a matching
+`-32023` / `-32602` error, so compliant servers never see the legacy fields.
+
+A server may also refuse to resume from a cursor with `-32025` ("replay cache
+overrun"); the client then continues without a cursor and deduplicates by
+`eventId`. Streams that emit the JSON-RPC result frame before their
+notifications stay open and keep dispatching events (ntfy does this).
 
 ## Importing existing subscriptions
 
